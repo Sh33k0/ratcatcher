@@ -4,20 +4,26 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<title>Ratcatcher stats</title>
+<title>Ratcatcher map and stats</title>
 <link rel="icon" href="icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Montserrat+Alternates:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.css" integrity="sha384-Nq6PQ+9vJPvw7U/VfDELyrWoGQMsy0gi6QShhaSrGzkpF5KkM40csg2leky+YMTd" crossorigin="anonymous">
+<script defer src="https://unpkg.com/maplibre-gl@5.6.0/dist/maplibre-gl.js" integrity="sha384-GfxBM9x46BaAFxtCq39Fxir8fNZ4VDnwgfi6Kzi5/F1tAFsm0amuuV8kd+Pxzuf/" crossorigin="anonymous"></script>
 <!--
-  Ratcatcher stats: a readable view of the find counter. Upload it to the
+  Ratcatcher map and stats: the map as players see it, and a readable view of the find counter. Upload it to the
   repo root as stats.html, next to index.html. It lives at
   https://sh33k0.github.io/ratcatcher/stats.html
 
-  It only works from that address: the counter answers no other web page
+  The numbers only work from that address: the counter answers no other web page
   (see ALLOWED_ORIGINS in Tools/counter/worker.js). It only reads, it never
   counts anything. Names, cities and pictures come from the rat list and the
   "Rat Sticker_000N_Cutout.png" files, so new rats show up by themselves.
+
+  Photo hints come from the hintphotos folder next to this page (a copy of
+  Assets/StreamingAssets/hintphotos, index.txt included). The map is
+  OpenFreeMap: free, no key. Never put the MapTiler key in here.
 -->
 <style>
   :root { --brown:#937E5F; --paper:#F7EDDE; --card:#fff; --yellow:#FCC524; --ink:#000; --soft:#5E5344; --finds:#1A7FD4; --taps:#D69200; }
@@ -59,18 +65,68 @@
   header .hint { margin-top:10px; }
   @media (max-width:560px) { li { padding:14px; gap:12px; } li img, li .noimg { width:84px; height:84px; } }
   #message { padding:16px 20px; margin-bottom:22px; background:var(--yellow); }
+  .wide { max-width:1400px; }
+  .tabs { display:flex; gap:12px; }
+  .controls { display:flex; flex-wrap:wrap; gap:12px; align-items:center; margin:4px 0 18px; }
+  select { font:inherit; font-weight:700; color:var(--ink); background:var(--card); border:2px solid #000; border-radius:99px; padding:9px 16px; box-shadow:4px 4px 0 #000; }
+  .controls .gap { margin-right:auto; }
+  .split { display:grid; grid-template-columns:minmax(0,1fr) 350px; gap:22px; height:max(480px, calc(100vh - 260px)); }
+  #map { overflow:hidden; font-family:inherit; height:100%; }
+  #panel { padding:18px; overflow-y:auto; background:var(--paper); }
+  #panel h2 { margin:0; font-size:26px; line-height:1.2; }
+  #panel p { margin:10px 0; }
+  #panel .top { justify-content:flex-start; margin-bottom:4px; }
+  .row { display:flex; align-items:center; gap:12px; width:100%; margin-top:14px; padding:8px 14px; border-radius:20px; text-align:left; }
+  .row img { width:52px; height:52px; object-fit:contain; flex:none; }
+  .row strong, .row .hint { display:block; }
+  .row .hint { font-weight:500; }
+  .big { display:block; width:150px; height:150px; object-fit:contain; margin:4px auto; }
+  .step, .reveal { display:block; width:100%; margin-top:14px; background:var(--yellow); }
+  .step[aria-expanded=true] { background:var(--card); }
+  .reveal { background:var(--brown); }
+  .link { display:block; margin:12px 0; padding:9px 20px; color:var(--ink); font-weight:700; text-align:center; }
+  #panel > .hint { margin-top:14px; }
+  #panel h2 + .hint { margin-top:2px; }
+  .maplibregl-ctrl button { padding:0; border:0; border-radius:0; box-shadow:none; }
+  .maplibregl-ctrl button:active { transform:none; box-shadow:none; }
+  #panel { scrollbar-width:thin; scrollbar-color:var(--brown) transparent; }
+  .note { font-weight:700; }
+  .photos { display:flex; gap:10px; overflow-x:auto; scroll-snap-type:x mandatory; margin:12px 0; padding-bottom:6px; }
+  .photos button { flex:0 0 100%; scroll-snap-align:center; padding:0; border-radius:14px; overflow:hidden; box-shadow:none; line-height:0; }
+  .photos img { width:100%; aspect-ratio:16/9; object-fit:cover; }
+  dialog { border:0; padding:0; background:none; max-width:96vw; max-height:96vh; cursor:zoom-out; }
+  dialog::backdrop { background:rgba(0,0,0,.85); }
+  dialog img { display:block; max-width:96vw; max-height:92vh; border:6px solid #fff; }
+  .circle, .pin { padding:0; border-radius:50%; box-shadow:none; background:none; border:0; }
+  .circle:active, .pin:active { box-shadow:none; }
+  .circle { background:color-mix(in srgb, var(--c) 45%, transparent); border:2px solid var(--c); z-index:1; }
+  .pin { width:62px; height:62px; border-radius:12px; z-index:2; }
+  .pin img { width:100%; height:100%; object-fit:contain; display:block; }
+  .pin.rat img { filter:drop-shadow(2px 0 0 #fff) drop-shadow(-2px 0 0 #fff) drop-shadow(0 2px 0 #fff) drop-shadow(0 -2px 0 #fff) drop-shadow(0 2px 2px rgba(0,0,0,.45)); }
+  .pin.gone img { filter:grayscale(1) brightness(.7); }
+  @media (max-width:860px) { .split { display:block; height:auto; } #map { height:56vh; min-height:340px; margin-bottom:22px; } #panel { overflow:visible; } .controls .gap { margin-right:0; } }
   [hidden] { display:none !important; }
 </style>
 </head>
 <body>
-<header><div class="wrap">
-  <div class="top"><h1>Rat stats</h1><button id="refresh" type="button">Refresh</button></div>
+<header><div class="wrap wide">
+  <div class="top"><h1>Ratcatcher</h1><div class="tabs"><button type="button" data-tab="map">Map</button><button type="button" data-tab="numbers">Numbers</button></div></div>
   <div class="hint" id="updated">Loading…</div>
 </div></header>
-<main class="wrap">
+<main class="wrap wide">
   <div id="message" class="card" role="alert" hidden></div>
+  <div id="mapview">
+    <div class="controls">
+      <select id="city" aria-label="City"></select><button type="button" id="all" class="gap">See all</button>
+      <button type="button" data-show="circles">Circles</button><button type="button" data-show="spots">Exact spots</button><button type="button" data-show="rats">Rats</button>
+    </div>
+    <div class="split"><div id="map" class="card"></div><section id="panel" class="card" aria-label="Rats"></section></div>
+  </div>
+  <dialog id="viewer"><img id="large" alt="Photo hint, large"></dialog>
+  <div id="numbers" class="wrap" hidden>
   <section class="tiles" id="tiles" aria-label="Totals"></section>
   <div class="bar-row"><h2>Rats</h2>
+    <button id="refresh" type="button">Refresh</button>
     <button type="button" data-sort="number" aria-pressed="true">By number</button>
     <button type="button" data-sort="found" aria-pressed="false">Most found</button>
     <button type="button" data-sort="taps" aria-pressed="false">Most tapped</button>
@@ -78,6 +134,7 @@
   </div>
   <div class="legend"><span><i style="background:var(--finds)"></i>Finds: added to a collection in the app</span><span><i style="background:var(--taps)"></i>Taps: opened the web page, no app yet</span></div>
   <ul id="rats"></ul>
+  </div>
 </main>
 <script>
 (function () {
@@ -86,7 +143,8 @@
   var RELEASES = 'https://api.github.com/repos/Sh33k0/ratcatcher/releases?per_page=100';
   var SEEN = 'ratcatcher-stats-seen', VISIT_GAP = 30 * 60;  // a visit ends after 30 minutes away
   var $ = function (id) { return document.getElementById(id); };
-  var rats = [], totals = {}, sort = 'number', before = null, loading = false;
+  var rats = [], totals = {}, sort = 'number', before = null, loading = false, haveStats = false;
+  var QUESTION = 'data:image/webp;base64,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';
 
   function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
   function get(url) { return fetch(url, { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error(url + ' ' + r.status); return r.json(); }); }
@@ -141,7 +199,7 @@
     list.forEach(function (r) {
       var li = el('li', 'card' + (r.found ? '' : ' none')), img = el('img'), info = el('div', 'info'), num = /(\d+)$/.exec(r.id);
       img.alt = ''; img.onerror = function () { img.replaceWith(el('div', 'noimg', '?')); };
-      img.src = 'Rat%20Sticker_' + (num ? num[1] : '') + '_Cutout.png';
+      img.src = r.pic;
       info.append(el('h3', '', r.name),
         el('div', 'hint', (num ? 'No. ' + Number(num[1]) + ' · ' : '') + r.city + (r.status && r.status !== 'active' ? ' · sticker ' + r.status : '')),
         meter('Finds', r.found, max, 'var(--finds)', plus(r.found, r.id + ' found')),
@@ -151,15 +209,32 @@
     });
   }
 
+  function noCounter() {
+    $('message').hidden = false; $('updated').textContent = 'No numbers';
+    $('message').textContent = location.hostname === 'sh33k0.github.io' ? "Couldn't reach the counter. Check your internet and reload the page." : 'The numbers only work at sh33k0.github.io/ratcatcher/stats.html, because the counter answers no other page.';
+  }
+
   function load() {
     if (loading) return; loading = true; $('refresh').disabled = true;
-    Promise.all([get(STATS), get(LIST).catch(function () { return null; }), get(RELEASES).catch(function () { return null; })]).then(function (all) {
-      var s = all[0], m = all[1] || {}, cities = {}, seen = {};
-      (m.cities || []).forEach(function (c) { cities[c.id] = c.displayName; });
+    Promise.all([get(STATS).catch(function (e) { console.error(e); return null; }), get(LIST).catch(function () { return null; }), get(RELEASES).catch(function () { return null; })]).then(function (all) {
+      var s = all[0] || {}, m = all[1] || {}, names = {}, seen = {};
+      if (!all[0] && !all[1]) throw new Error('nothing reachable');
+      haveStats = !!all[0]; cities = m.cities || [];
+      cities.forEach(function (c) { names[c.id] = c.displayName; });
       var counts = s.rats || {};
+      // Like the app: the named city, or else the nearest one (a city's own area first).
+      function cityOf(r) {
+        if (names[r.city]) return r.city;
+        if (!(r.latitude || r.longitude)) return null;
+        var best = null, score = Infinity;
+        cities.forEach(function (c) { var km = Math.hypot((c.latitude - r.latitude) * 111.32, (c.longitude - r.longitude) * 111.32 * Math.cos(r.latitude * Math.PI / 180)), v = km <= c.radiusKm ? km - 1e6 : km; if (v < score) { score = v; best = c.id; } });
+        return best;
+      }
       function add(id, r) {
-        var c = counts[id] || {}; seen[id] = 1;
-        rats.push({ id: id, name: r.displayName || id, status: r.status, city: cities[r.city] || (r.latitude || r.longitude ? 'Placed' : 'No city yet'), found: c.found || 0, taps: c.taps || 0, last: c.lastFound });
+        var c = counts[id] || {}, num = /(\d+)$/.exec(id), placed = !!(r.latitude || r.longitude); seen[id] = 1;
+        rats.push({ id: id, name: r.displayName || id, status: r.status, city: names[cityOf(r)] || (placed ? 'Placed' : 'No city yet'), found: c.found || 0, taps: c.taps || 0, last: c.lastFound,
+          cityId: cityOf(r), placed: placed, lat: r.latitude, lon: r.longitude, hint: (r.hint || '').trim(), hasHint: !!(r.hint || '').trim() || r.hintRadiusM > 0, radius: r.hintRadiusM > 0 ? r.hintRadiusM : 150,
+          flavor: r.flavorText || '', color: COLORS[rats.length % COLORS.length], pic: 'Rat%20Sticker_' + (num ? num[1] : '') + '_Cutout.png' });
       }
       rats = []; (m.rats || []).forEach(function (r) { if (r && r.id) add(r.id, r); });
       if (!all[1]) Object.keys(counts).forEach(function (id) { if (!seen[id]) add(id, {}); });  // rat list unreachable: plain IDs
@@ -168,18 +243,180 @@
       rats.forEach(function (r) { totals.finds += r.found; totals.taps += r.taps; if (r.found) totals.ratsFound++; now[r.id + ' found'] = r.found; now[r.id + ' taps'] = r.taps; });
       if (Array.isArray(all[2])) totals.downloads = all[2].reduce(function (n, r) { return n + (r.assets || []).reduce(function (k, a) { return k + (/\.apk$/i.test(a.name) ? a.download_count : 0); }, 0); }, 0);
       ['finds', 'taps', 'players', 'downloads'].forEach(function (k) { if (totals[k] != null) now[k] = totals[k]; });
+      drawMapPage();
+      if (!haveStats) { noCounter(); return; }
       remember(now); drawTiles(); drawRats(); $('message').hidden = true;
       $('updated').textContent = 'Updated ' + new Date(s.updated * 1000).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) + (before ? ' · yellow + is new since ' + day(before.time) : '');
     }).catch(function (e) {
-      console.error(e); $('message').hidden = false; if (!rats.length) $('updated').textContent = 'No data';
-      $('message').textContent = location.hostname === 'sh33k0.github.io' ? "Couldn't reach the counter. Check your internet and press Refresh." : 'This page only works at sh33k0.github.io/ratcatcher/stats.html, because the counter answers no other page.';
+      console.error(e); noCounter();
     }).then(function () { loading = false; $('refresh').disabled = false; });
   }
 
   document.querySelectorAll('[data-sort]').forEach(function (b) {
     b.onclick = function () { sort = b.dataset.sort; document.querySelectorAll('[data-sort]').forEach(function (x) { x.setAttribute('aria-pressed', x === b); }); drawRats(); };
   });
-  $('refresh').onclick = load; load();
+
+  // ---- The map ----------------------------------------------------------
+  // Follows the app's own rules (RatDefinition.GetHintCenter, MapPinController):
+  // same circle spots, sizes and colors as every phone shows.
+  var COLORS = ['#9B3FE0', '#FF1F6E', '#3FBF2D'], MIN_CIRCLE = 40, UNKNOWN = '???';
+  var map = null, markers = [], cities = [], city = null, picked = null, photos = {}, show = { circles: true, spots: false, rats: false };
+  try { Object.assign(show, JSON.parse(localStorage.getItem('ratcatcher-map-show')) || {}); } catch (e) {}
+
+  function hintCenter(r) {
+    var h = 2166136261, id = r.id.toLowerCase();
+    for (var i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619) >>> 0;
+    var angle = (h & 0xFFFF) / 65535 * 2 * Math.PI, dist = r.radius * (0.3 + 0.55 * ((h >>> 16) / 65535));
+    return [r.lon + dist * Math.sin(angle) / Math.max(1, 111320 * Math.cos(r.lat * Math.PI / 180)), r.lat + dist * Math.cos(angle) / 111320];
+  }
+  function inCity(r) { return !city || r.cityId === city.id; }
+  function known(r) { return show.rats; }  // names and pictures stay a secret unless "Rats" is on
+  function button(text, cls, fn) { var b = el('button', cls, text); b.type = 'button'; b.onclick = fn; return b; }
+
+  function startMap() {
+    if (map || $('mapview').hidden) return;
+    if (!window.maplibregl) { $('map').textContent = "The map couldn't be loaded. Check your internet and reload the page."; return; }
+    try {
+      map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openfreemap.org/styles/liberty', center: [-0.1278, 51.5074], zoom: 11, dragRotate: false, pitchWithRotate: false, touchPitch: false, attributionControl: { compact: false } });
+    } catch (e) { console.error(e); $('map').textContent = "This browser can't show the map."; return; }
+    map.touchZoomRotate.disableRotation(); map.keyboard.disableRotation();
+    map.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
+    map.on('move', sizeCircles);
+    window.addEventListener('resize', function () { if (!$('mapview').hidden) map.resize(); });
+    if (rats.length) { drawPins(); fitCity(false); }
+  }
+
+  function sizeCircles() {
+    markers.forEach(function (m) {
+      if (!m.rat) return;
+      var metersPerPixel = 40075016.686 * Math.cos(m.lat * Math.PI / 180) / (512 * Math.pow(2, map.getZoom()));
+      m.el.style.width = m.el.style.height = Math.max(MIN_CIRCLE, 2 * m.rat.radius / metersPerPixel) + 'px';
+    });
+  }
+
+  function drawPins() {
+    if (!map) return;
+    markers.forEach(function (m) { m.marker.remove(); }); markers = [];
+    function add(node, at, r, isCircle) {
+      node.type = 'button'; node.onclick = function (e) { e.stopPropagation(); pick(r, isCircle ? 'hint' : 'spot'); };
+      markers.push({ marker: new maplibregl.Marker({ element: node }).setLngLat(at).addTo(map), el: node, lat: at[1], rat: isCircle ? r : null });
+    }
+    var placed = rats.filter(function (r) { return r.placed; });
+    if (show.circles) placed.forEach(function (r) {
+      if (!r.hasHint || r.status === 'gone') return;
+      var c = el('button', 'circle'); c.style.setProperty('--c', r.color); c.setAttribute('aria-label', 'Search circle' + (known(r) ? ': ' + r.name : '')); add(c, hintCenter(r), r, true);
+    });
+    if (show.rats || show.spots) placed.forEach(function (r) {
+      var p = el('button', 'pin' + (show.rats ? ' rat' : '') + (r.status === 'gone' ? ' gone' : '')); p.appendChild(picture(r)); p.setAttribute('aria-label', show.rats ? r.name : 'Exact spot'); add(p, [r.lon, r.lat], r, false);
+    });
+    sizeCircles();
+  }
+
+  function picture(r) {
+    var img = el('img'); img.alt = ''; img.draggable = false;
+    if (known(r)) { img.onerror = function () { img.onerror = null; img.src = QUESTION; }; img.src = r.pic; } else img.src = QUESTION;
+    return img;
+  }
+
+  function fitCity(animate) {
+    if (!map) return;
+    var b = new maplibregl.LngLatBounds(), n = 0;
+    rats.forEach(function (r) { if (r.placed && inCity(r)) { b.extend([r.lon, r.lat]); b.extend(hintCenter(r)); n++; } });
+    if (n) map.fitBounds(b, { padding: 60, maxZoom: 15.5, animate: animate });
+    else if (city) map.jumpTo({ center: [city.longitude, city.latitude], zoom: 11 });
+  }
+
+  function pick(r, step) {
+    picked = { rat: r, step: step }; drawPanel();
+    if (map && r.placed) map.flyTo({ center: step === 'spot' ? [r.lon, r.lat] : hintCenter(r), zoom: Math.max(map.getZoom(), 15), duration: 900 });
+    if (window.innerWidth < 860) $('panel').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  function foundText(r) { return !haveStats ? '' : r.found ? 'Found by ' + r.found + (r.found === 1 ? ' person' : ' people') + ' · last found ' + day(r.last) : 'Not found by anyone yet'; }
+
+  // Beside the map: the list of rats, or everything about the one picked.
+  function drawPanel() {
+    var box = $('panel'), list = rats.filter(inCity); box.textContent = '';
+    if (!picked) {
+      var done = list.filter(function (r) { return r.found; }).length;
+      box.append(el('h2', '', city ? city.displayName : 'Everywhere'), el('div', 'hint', !list.length ? 'No rats here yet' : haveStats ? done + ' / ' + list.length + ' rats found by someone' : list.length + ' rats'));
+      list.forEach(function (r) {
+        var row = button('', 'row', function () { pick(r, known(r) ? 'spot' : 'hint'); }), t = el('span');
+        t.append(el('strong', '', known(r) ? r.name : UNKNOWN), el('span', 'hint', !r.placed ? 'Not placed yet' : r.found ? 'Found ' + r.found + (r.found === 1 ? ' time' : ' times') : haveStats ? 'Not found yet' : r.city));
+        row.append(picture(r), t); box.appendChild(row);
+      });
+      return;
+    }
+    var r = picked.rat, step = picked.step, top = el('div', 'top'), full = picked.reveal || (known(r) && step === 'spot');
+    top.append(button('‹ All rats', '', function () { picked = null; drawPanel(); })); box.appendChild(top);
+    var pic = el('img', 'big'); pic.alt = ''; pic.src = full ? r.pic : QUESTION; pic.onerror = function () { pic.onerror = null; pic.src = QUESTION; };
+    box.append(pic, el('h2', '', full ? r.name : UNKNOWN));
+    if (full) box.append(el('p', '', r.flavor));
+    if (r.status === 'gone') box.append(el('p', 'note', 'This sticker has gone missing.'));
+    if (r.status === 'damaged') box.append(el('p', 'note', 'This sticker is damaged and may be hard to scan.'));
+    var open = picked.open || (picked.open = {});
+    function hint(key, name, fill) {
+      var b = button(name, 'step', function () { open[key] = !open[key]; if (key === 'exact' && open[key] && map) map.flyTo({ center: [r.lon, r.lat], zoom: 17, duration: 900 }); drawPanel(); });
+      b.setAttribute('aria-expanded', !!open[key]); box.appendChild(b); if (open[key]) box.appendChild(fill());
+    }
+    hint('text', 'Text hint', function () { return el('p', '', r.hint || 'No clue for this one. The sticker is somewhere inside the circle!'); });
+    if (r.placed && (photos[r.id] || []).length) hint('photo', photos[r.id].length > 1 ? 'Photo hints (' + photos[r.id].length + ')' : 'Photo hint', function () {
+      var strip = el('div', 'photos');
+      photos[r.id].forEach(function (src, i) { var b = button('', '', function () { $('large').src = src; $('viewer').showModal(); }), img = el('img'); img.src = src; img.alt = 'Photo hint ' + (i + 1); b.appendChild(img); strip.appendChild(b); });
+      return strip;
+    });
+    if (r.placed) hint('exact', 'Exact location', function () {
+      var a = el('a', 'link', 'Open in Google Maps'); a.href = 'https://www.google.com/maps/dir/?api=1&destination=' + r.lat + ',' + r.lon; a.target = '_blank'; a.rel = 'noopener'; return a;
+    });
+    if (!full) box.appendChild(button('Show the rat', 'reveal', function () { picked.reveal = true; drawPanel(); }));
+    box.appendChild(el('div', 'hint', foundText(r)));
+  }
+
+  function drawMapPage() {
+    var select = $('city'), want = city ? city.id : select.dataset.ready ? '' : null; select.textContent = '';
+    function count(id) { return rats.filter(function (r) { return r.cityId === id; }).length; }
+    var order = cities.slice().sort(function (a, b) { return count(b.id) - count(a.id); });
+    order.forEach(function (c) { select.add(new Option(c.displayName, c.id)); }); select.add(new Option('Everywhere', ''));
+    // Opens on the city with the most rats, like the app.
+    if (want === null) want = order.length ? order[0].id : '';
+    var first = !select.dataset.ready; select.dataset.ready = '1'; select.value = want;
+    city = cities.filter(function (c) { return c.id === select.value; })[0] || null;
+    if (picked) { var same = rats.filter(function (r) { return r.id === picked.rat.id; })[0]; if (same) picked.rat = same; else picked = null; }
+    drawPins(); if (first) fitCity(false);
+    if (!picked) drawPanel();  // an open rat stays as it is, so its photos don't jump back
+  }
+
+  function drawToggles() {
+    document.querySelectorAll('[data-show]').forEach(function (b) { b.setAttribute('aria-pressed', !!show[b.dataset.show]); });
+  }
+  document.querySelectorAll('[data-show]').forEach(function (b) {
+    b.onclick = function () {
+      var k = b.dataset.show; show[k] = !show[k];
+      if (show[k] && k === 'rats') show.spots = false;  // both sit on the same spot
+      if (show[k] && k === 'spots') show.rats = false;
+      try { localStorage.setItem('ratcatcher-map-show', JSON.stringify(show)); } catch (e) {}
+      drawToggles(); drawPins(); drawPanel();
+    };
+  });
+  $('city').onchange = function () { city = cities.filter(function (c) { return c.id === $('city').value; })[0] || null; picked = null; drawPanel(); fitCity(true); };
+  $('all').onclick = function () { fitCity(true); };
+  $('viewer').onclick = function () { $('viewer').close(); };
+
+  function openTab(name) {
+    $('mapview').hidden = name !== 'map'; $('numbers').hidden = name !== 'numbers';
+    document.querySelectorAll('[data-tab]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.tab === name); });
+    if (name === 'map') { if (map) map.resize(); else startMap(); }
+  }
+  document.querySelectorAll('[data-tab]').forEach(function (b) { b.onclick = function () { history.replaceState(null, '', '#' + b.dataset.tab); openTab(b.dataset.tab); }; });
+
+  // hintphotos/index.txt lists the photos by name: rat_0001, rat_0001_2, ...
+  fetch('hintphotos/index.txt', { cache: 'no-cache' }).then(function (r) { return r.ok ? r.text() : ''; }).then(function (t) {
+    t.split(/\s+/).forEach(function (n) { var m = /^(rat_\d+?)(?:_(\d+))?$/i.exec(n); if (m) (photos[m[1].toLowerCase()] = photos[m[1].toLowerCase()] || []).push('hintphotos/' + n + '.jpg'); });
+  }).catch(function () {});
+
+  drawToggles(); $('refresh').onclick = load; load();
+  // The map library loads after this script.
+  window.addEventListener('DOMContentLoaded', function () { openTab(location.hash === '#numbers' ? 'numbers' : 'map'); });
   setInterval(function () { if (!document.hidden) load(); }, 5 * 60 * 1000);
 })();
 </script>
